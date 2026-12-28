@@ -1,0 +1,17 @@
+[
+  {
+    "id": "q1",
+    "question": "How many days of paid annual leave do I get in a year?",
+    "answerable": true
+  },
+  {
+    "id": "q2",
+    "question": "What is the daily meal limit while travelling for work?",
+    "answerable": true
+  },
+  {
+    "id": "q3",
+    "question": "What is the company policy on sabbaticals?",
+    "answerable": false
+  }
+]

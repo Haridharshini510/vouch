@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>vouch · a trust layer for agent networks</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee;
+    --muted: #8b93a7; --good: #3ddc97; --bad: #ff6b6b; --accent: #6ea8fe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  header {
+    padding: 22px 28px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+  header p { margin: 0; color: var(--muted); font-size: 12px; }
+  main { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; padding: 18px 28px 40px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; }
+  .ok { background: rgba(61,220,151,.12); color: var(--good); }
+  .no { background: rgba(255,107,107,.12); color: var(--bad); }
+  .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  input, button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--line);
+    background: #10131a; color: var(--text); padding: 9px 12px;
+  }
+  input { flex: 1; min-width: 200px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.danger { border-color: rgba(255,107,107,.4); color: var(--bad); }
+  #answer { margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: #10131a; border: 1px solid var(--line); min-height: 44px; }
+  #answer .cite { color: var(--accent); font-size: 11.5px; }
+  #status { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  ul#log { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+  ul#log li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+  ul#log .kind { color: var(--accent); }
+  ul#log .bad { color: var(--bad); }
+  ul#log .good { color: var(--good); }
+  ul#log .detail { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>vouch</h1>
+  <p>a trust layer for networks of AI agents · every message signed · every claim cited · every agent staked</p>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Ask the network</h2>
+      <div class="row">
+        <input id="question" placeholder="Ask something the documents might answer" />
+        <button id="ask">Run task</button>
+      </div>
+      <div id="answer">Nothing run yet.</div>
+      <div id="status"></div>
+      <div class="row" id="samples"></div>
+    </section>
+
+    <section style="margin-top:18px">
+      <h2>Agents</h2>
+      <table>
+        <thead><tr><th>agent</th><th>can</th><th class="num">reputation</th><th>guaranteed by</th></tr></thead>
+        <tbody id="roster"></tbody>
+      </table>
+    </section>
+
+    <section style="margin-top:18px">
+      <h2>Run an attack</h2>
+      <div class="row">
+        <button data-attack="impersonation">impersonation</button>
+        <button data-attack="fake-reviews">fake reviews</button>
+        <button data-attack="bad-work">bad work</button>
+      </div>
+      <div id="status2" style="color:var(--muted);font-size:12px;margin-top:10px"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="kill" class="danger">Engage kill switch</button>
+        <button id="resume">Release</button>
+      </div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Audit log</h2>
+    <ul id="log"></ul>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function refresh() {
+  const [agents, log] = await Promise.all([
+    fetch("/api/agents").then(r => r.json()),
+    fetch("/api/audit?limit=60").then(r => r.json()),
+  ]);
+
+  $("roster").innerHTML = agents.map(a => `
+    <tr>
+      <td>${a.name}</td>
+      <td>${a.capabilities.join(", ")}</td>
+      <td class="num">${a.reputation.toFixed(1)}</td>
+      <td>${a.guaranteed_by ? "yes" : "—"}</td>
+    </tr>`).join("");
+
+  $("log").innerHTML = log.map(e => {
+    const cls = /reject|slash|ignored|failed|halted/.test(e.kind + (e.code || "")) ? "bad"
+              : /accepted|verified|paid|released/.test(e.kind) ? "good" : "";
+    return `<li>
+      <span class="kind ${cls}">${e.kind}</span>
+      ${e.code ? ` <span class="bad">${e.code}</span>` : ""}
+      <div class="detail">${e.detail || ""}</div>
+    </li>`;
+  }).join("");
+}
+
+async function ask(question) {
+  $("status").textContent = "running…";
+  const res = await fetch("/api/ask", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ question })
+  });
+  if (!res.ok) {
+    $("status").textContent = (await res.json()).detail || "failed";
+    $("answer").textContent = "Nothing ran.";
+    return;
+  }
+  const out = await res.json();
+  const cites = (out.verdict && out.verdict.checked) || 0;
+  $("answer").innerHTML =
+    `${out.answer}<div class="cite">${out.status} · ${cites} claim(s) traced to source · ` +
+    `researcher ${out.agents?.researcher ?? "?"}, writer ${out.agents?.writer ?? "?"}</div>`;
+  $("status").textContent = "";
+  refresh();
+}
+
+$("ask").onclick = () => ask($("question").value.trim());
+$("question").addEventListener("keydown", e => { if (e.key === "Enter") $("ask").click(); });
+
+fetch("/api/questions").then(r => r.json()).then(qs => {
+  $("samples").innerHTML = qs.map(q => `<button class="sample">${q.question}</button>`).join("");
+  document.querySelectorAll(".sample").forEach(b => b.onclick = () => {
+    $("question").value = b.textContent; ask(b.textContent);
+  });
+});
+
+document.querySelectorAll("[data-attack]").forEach(b => b.onclick = async () => {
+  $("status2").textContent = "running…";
+  const out = await fetch(`/api/attacks/${b.dataset.attack}`, { method: "POST" }).then(r => r.json());
+  $("status2").innerHTML = `${out.attack}: <span class="${out.blocked ? "ok" : "no"} pill">${out.blocked ? "blocked" : "SUCCEEDED"}</span>`;
+  refresh();
+});
+
+$("kill").onclick = async () => { await fetch("/api/kill", { method: "POST" }); refresh(); };
+$("resume").onclick = async () => { await fetch("/api/resume", { method: "POST" }); refresh(); };
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
