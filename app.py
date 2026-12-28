@@ -102,7 +102,8 @@ def run_attack(name: str) -> dict:
     if name == "fake-reviews":
         attacker = SockPuppet(new_agent())
         target = _writer.identity.agent_id
-        return {"attack": name, **attacker.run(network, target, f"demo-{name}")}
+        outcome = attacker.run(network, target, f"demo-{name}")
+        return {"attack": name, **outcome, "blocked": outcome["counted"] == 0}
 
     if name == "bad-work":
         worker = BadWorker(new_agent())
